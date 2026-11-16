@@ -1,6 +1,8 @@
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 from dataclasses import replace
 from io import StringIO
 from pathlib import Path
@@ -224,6 +226,23 @@ class BenchmarkToolTest(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertTrue(rows[0].gudhi_cam_seconds is None or rows[0].gudhi_cam_seconds >= 0.0)
         self.assertTrue(rows[0].gudhi_cam_speedup is None or rows[0].gudhi_cam_speedup >= 0.0)
+
+    def test_gudhi_timer_uses_the_same_coefficient_field(self):
+        calls = []
+
+        class SimplexTree:
+            def insert(self, simplex, *, filtration):
+                pass
+
+            def persistence(self, **kwargs):
+                calls.append(kwargs)
+
+        complex_ = bench.mp.FilteredComplex.from_simplices([([0], 0.0)])
+        with patch.dict(sys.modules, {"gudhi": SimpleNamespace(SimplexTree=SimplexTree)}):
+            bench.time_gudhi_cam(complex_, repeats=2)
+        self.assertEqual(calls, [
+            {"homology_coeff_field": 2, "min_persistence": 0, "persistence_dim_max": True}
+        ] * 2)
 
     def test_perseus_nmfsimtop_writer_uses_positive_integer_births(self):
         complex_ = bench.mp.FilteredComplex.from_simplices([

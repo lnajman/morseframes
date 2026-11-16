@@ -276,6 +276,10 @@ class FSequenceBuilder {
     }
   }
 
+  MorseSequence build_all_critical() const {
+    return build_all_critical_with_step_callback([](const MorseSequence&, const MorseStep&) {});
+  }
+
   MorseSequence build_saturated() const {
     return build_saturated_with_step_callback([](const MorseSequence&, const MorseStep&) {});
   }
@@ -324,6 +328,28 @@ class FSequenceBuilder {
 
   MorseSequence build_flooding_maxmin() const {
     return build_flooding_maxmin_with_step_callback([](const MorseSequence&, const MorseStep&) {});
+  }
+
+  template <typename StepCallback>
+  MorseSequence build_all_critical_with_step_callback(StepCallback&& on_step) const {
+    const auto init_start = profile_start();
+    MorseSequence sequence(complex_.size());
+    auto&& callback = on_step;
+    profile_add(&MorseSequenceBuildMetrics::init_nanoseconds, init_start);
+
+    for (SimplexId simplex : complex_.filtration_order()) {
+      const auto emit_start = profile_start();
+      sequence.add_critical(simplex, simplex_level(simplex));
+      if (sequence_metrics_ != nullptr) {
+        ++sequence_metrics_->criticals;
+      }
+      profile_add(&MorseSequenceBuildMetrics::emit_nanoseconds, emit_start);
+      const auto callback_start = profile_start();
+      callback(sequence, sequence.steps().back());
+      profile_add(&MorseSequenceBuildMetrics::callback_nanoseconds, callback_start);
+    }
+
+    return sequence;
   }
 
   template <typename StepCallback>

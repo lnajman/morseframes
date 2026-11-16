@@ -52,6 +52,28 @@ construction.
 
 ## Current Reading
 
+The standalone matching ablation uses a separate, coefficient-matched native
+protocol: both the compact backend and GUDHI 3.12.0 run over F2 on the three
+selected explicit Roadmap complexes, with two warmup rounds and 15 measured
+rounds. The all-critical control uses the same annotation backend without
+matching. See {doc}`benchmark_reproduction` for the commands and
+[`matching_ablation_table.tex`](https://github.com/lnajman/morseframes/blob/main/docs/matching_ablation_table.tex)
+for the detailed table.
+
+In this targeted comparison, the median GUDHI/method ratios for same-level
+are approximately 2.23, 1.51, and 1.42. The all-critical control is faster on
+the smallest object and comparable on the two larger ones. More extensive
+matching is not consistently faster than GUDHI or the all-critical control.
+These results establish neither a universal speedup nor a runtime benefit
+from matching itself. Ratios across repeated rounds and variation across
+the three objects are reported separately.
+
+Older Python-driven GUDHI timings omitted an explicit coefficient-field
+argument and used GUDHI's default. They are superseded for F2 comparisons by
+the native ablation and must not be pooled with it. This correction does not
+apply to the independent native GUDHI-view tables below, whose C++ harness
+already initializes field coefficients explicitly.
+
 The native-backed synthetic scale table now shows `Std/Morse > 1` on the
 reported lower-star, plateau, and Rips rows. The clearest stress-test behavior
 is on the denser Rips examples, where ordinary reduction becomes more expensive

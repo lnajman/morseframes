@@ -648,7 +648,9 @@ def time_gudhi_cam(complex_: mp.FilteredComplex, *, repeats: int = 3) -> float |
             simplex_tree.insert(simplex, filtration=filtration)
 
         started = perf_counter()
-        simplex_tree.persistence(min_persistence=0, persistence_dim_max=True)
+        simplex_tree.persistence(
+            homology_coeff_field=2, min_persistence=0, persistence_dim_max=True
+        )
         best = min(best, perf_counter() - started)
 
     return best

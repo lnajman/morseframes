@@ -637,6 +637,219 @@ void test_f_sequence_builder_accepts_simplex_tree_view() {
   assert(sequence.critical_simplices().size() + 2 * regular_pairs == view.size());
   assert(frame.sequence.critical_simplices() == sequence.critical_simplices());
   assert(frame.references == references);
+
+  const auto all_critical = FSequenceBuilder(view).build_all_critical();
+  const auto all_critical_frame =
+      morseframes::MorseReferenceFrameBuilder(view).build_all_critical();
+  auto all_critical_input =
+      morseframes::MorseReferenceFrameBuilder(view).build_all_critical_reduction_input();
+  assert(all_critical.steps().size() == view.size());
+  for (const auto& step : all_critical.steps()) {
+    assert(step.type == morseframes::MorseStepType::Critical);
+    assert(step.level == view.level(step.sigma));
+  }
+  assert(all_critical.critical_simplices() == view.filtration_order());
+  assert(all_critical_frame.references ==
+         morseframes::MorseReferenceComputer(view, all_critical).compute_full_references());
+  const auto all_critical_diagram =
+      morseframes::MorseReferencePersistenceReducer(
+          view, all_critical_input.sequence, std::move(all_critical_input.reduction_plan),
+          std::move(all_critical_input.annotations))
+          .compute();
+  assert_same_barcode(
+      all_critical_diagram,
+      morseframes::MorseReferencePersistenceReducer(view, sequence, references).compute());
+}
+
+PersistenceDiagram run_all_critical_reference(const FilteredSimplicialComplex& complex) {
+  const auto& order = complex.filtration_order();
+  const auto sequence = FSequenceBuilder(complex).build_all_critical();
+  morseframes::validate_morse_sequence(complex, sequence);
+  assert(sequence.steps().size() == complex.size());
+  assert(sequence.critical_simplices() == order);
+
+  morseframes::MorseSequenceBuildMetrics metrics;
+  std::size_t callback_count = 0;
+  const auto callback_sequence =
+      FSequenceBuilder(complex, &metrics).build_all_critical_with_step_callback(
+          [&](const morseframes::MorseSequence& partial, const morseframes::MorseStep& step) {
+            assert(&step == &partial.steps().back());
+            assert(partial.steps().size() == callback_count + 1);
+            assert(partial.critical_simplices().size() == callback_count + 1);
+            assert(step.type == morseframes::MorseStepType::Critical);
+            assert(step.sigma == order[callback_count]);
+            assert(step.tau == morseframes::kInvalidSimplex);
+            assert(step.level == complex.level(step.sigma));
+            assert(partial.critical_index(step.sigma) ==
+                   static_cast<std::int32_t>(callback_count));
+            ++callback_count;
+          });
+  assert(callback_count == complex.size());
+  assert(callback_sequence.critical_simplices() == order);
+  morseframes::validate_morse_sequence(complex, callback_sequence);
+  for (std::size_t index = 0; index < order.size(); ++index) {
+    const auto& step = sequence.steps()[index];
+    assert(step.type == morseframes::MorseStepType::Critical);
+    assert(step.sigma == order[index]);
+    assert(step.tau == morseframes::kInvalidSimplex);
+    assert(step.level == complex.level(step.sigma));
+  }
+  assert(metrics.criticals == complex.size());
+  assert(metrics.regular_pairs == 0);
+  assert(metrics.candidate_pushes == 0);
+  assert(metrics.candidate_pops == 0);
+  assert(metrics.stale_candidate_skips == 0);
+  assert(metrics.level_mismatch_skips == 0);
+  assert(metrics.candidate_seed_nanoseconds == 0);
+  assert(metrics.candidate_loop_nanoseconds == 0);
+  assert(metrics.replay_nanoseconds == 0);
+
+  const auto references =
+      morseframes::MorseReferenceComputer(complex, sequence).compute_full_references();
+  morseframes::validate_reference_invariants(complex, sequence, references);
+  const auto frame = morseframes::MorseReferenceFrameBuilder(complex).build_all_critical();
+  morseframes::validate_morse_sequence(complex, frame.sequence);
+  morseframes::validate_reference_invariants(complex, frame.sequence, frame.references);
+  assert(frame.sequence.critical_simplices() == order);
+  assert(frame.references == references);
+  for (std::size_t index = 0; index < order.size(); ++index) {
+    assert(references[order[index]] ==
+           morseframes::Annotation{static_cast<morseframes::CriticalId>(index)});
+  }
+
+  const auto standard = morseframes::compute_standard_z2_persistence(complex);
+  auto check_diagram = [&](const PersistenceDiagram& diagram) {
+    morseframes::validate_persistence_diagram(diagram);
+    assert_same_barcode(diagram, standard);
+    // All-critical controls retain diagonal pairs too, including entire plateaus.
+    std::vector<FiniteKey> actual_finite;
+    std::vector<FiniteKey> expected_finite;
+    for (const auto& pair : diagram.finite_pairs) {
+      actual_finite.emplace_back(pair.dimension, pair.birth_value, pair.death_value);
+    }
+    for (const auto& pair : standard.finite_pairs) {
+      expected_finite.emplace_back(pair.dimension, pair.birth_value, pair.death_value);
+    }
+    std::sort(actual_finite.begin(), actual_finite.end());
+    std::sort(expected_finite.begin(), expected_finite.end());
+    assert(actual_finite == expected_finite);
+  };
+  check_diagram(
+      morseframes::MorseReferencePersistenceReducer(complex, sequence, references).compute());
+  check_diagram(morseframes::MorseReferencePersistenceReducer(
+                    complex, frame.sequence, frame.references)
+                    .compute());
+
+  const auto expected_plan =
+      morseframes::build_reference_reduction_plan(complex, sequence, references);
+  for (bool collect : {false, true}) {
+    for (auto policy : {morseframes::ReferenceFrameReleasePolicy::Eager,
+                        morseframes::ReferenceFrameReleasePolicy::Deferred}) {
+      auto input = morseframes::MorseReferenceFrameBuilder(complex, collect, policy)
+                       .build_all_critical_reduction_input();
+      morseframes::validate_morse_sequence(complex, input.sequence);
+      assert(input.sequence.critical_simplices() == order);
+      const auto& plan = input.reduction_plan;
+      auto working_set = plan.working_set;
+      std::sort(working_set.begin(), working_set.end());
+      assert(working_set == expected_plan.working_set);
+      assert(working_set.size() == complex.size());
+      assert(input.annotations.size() == working_set.size());
+      for (std::size_t local = 0; local < input.annotations.size(); ++local) {
+        assert(input.annotations[local] == references[plan.working_set[local]]);
+      }
+      assert(plan.boundary_candidates.size() == expected_plan.boundary_candidates.size());
+      for (std::size_t index = 0; index < plan.boundary_candidates.size(); ++index) {
+        const auto& actual = plan.boundary_candidates[index];
+        const auto& expected = expected_plan.boundary_candidates[index];
+        assert(actual.critical_id == expected.critical_id);
+        assert(actual.simplex == expected.simplex);
+        assert(actual.first_boundary_face == expected.first_boundary_face);
+        assert(actual.boundary_face_count == expected.boundary_face_count);
+      }
+      assert(plan.boundary_annotation_faces.size() == expected_plan.boundary_annotation_faces.size());
+      for (std::size_t index = 0; index < plan.boundary_annotation_faces.size(); ++index) {
+        const auto& actual = plan.boundary_annotation_faces[index];
+        const auto& expected = expected_plan.boundary_annotation_faces[index];
+        assert(actual.face == expected.face);
+        assert(actual.boundary_index == expected.boundary_index);
+        assert(plan.working_set.at(actual.local_index) == actual.face);
+      }
+      assert(plan.zero_boundary_critical_ids == expected_plan.zero_boundary_critical_ids);
+      assert(plan.boundary_face_scans == expected_plan.boundary_face_scans);
+      assert(plan.zero_boundary_skipped_faces == expected_plan.zero_boundary_skipped_faces);
+      assert(input.frame_metrics.sequence_criticals == (collect ? complex.size() : 0));
+      assert(input.frame_metrics.sequence_regular_pairs == 0);
+      assert(input.frame_metrics.sequence_candidate_pushes == 0);
+      assert(input.frame_metrics.sequence_candidate_pops == 0);
+      assert(input.frame_metrics.sequence_stale_candidate_skips == 0);
+      assert(input.frame_metrics.sequence_level_mismatch_skips == 0);
+      assert(input.frame_metrics.sequence_candidate_seed_nanoseconds == 0);
+      assert(input.frame_metrics.sequence_candidate_loop_nanoseconds == 0);
+      assert(input.frame_metrics.sequence_replay_nanoseconds == 0);
+      assert(input.frame_metrics.released_annotations == 0);
+      assert(input.frame_metrics.released_total_annotation_size == 0);
+      if (collect) {
+        assert(input.frame_metrics.peak_live_nonempty_annotations == complex.size());
+        assert(input.frame_metrics.peak_live_total_annotation_size == complex.size());
+      }
+      const auto result = morseframes::MorseReferencePersistenceReducer(
+                              complex, input.sequence, std::move(input.reduction_plan),
+                              std::move(input.annotations))
+                              .compute_with_metrics();
+      assert(result.metrics.critical_count == complex.size());
+      assert(result.metrics.working_set_size == complex.size());
+      check_diagram(result.diagram);
+    }
+  }
+  return standard;
+}
+
+void test_all_critical_control() {
+  FilteredSimplicialComplex vertex;
+  add_simplex(vertex, {0}, 0.0);
+  vertex.finalize();
+  assert(run_all_critical_reference(vertex).essential.size() == 1);
+
+  FilteredSimplicialComplex plateau;
+  add_weighted_closure(plateau, {0, 1, 2, 3}, {0.0, 0.0, 0.0, 0.0});
+  plateau.finalize();
+  const auto plateau_diagram = run_all_critical_reference(plateau);
+  assert(morseframes::off_diagonal_pairs(plateau_diagram).empty());
+  assert(plateau_diagram.finite_pairs.size() == 7);
+  assert(plateau_diagram.essential.size() == 1);
+
+  FilteredSimplicialComplex positive;
+  add_weighted_closure(positive, {0, 1, 2, 3}, {0.0, 0.0, 0.0, 0.0}, 1.0);
+  positive.finalize();
+  const auto positive_diagram = run_all_critical_reference(positive);
+  const auto finite = morseframes::off_diagonal_pairs(positive_diagram);
+  assert(finite.size() == 7);
+  assert(count_finite_dim(finite, 2) == 1);
+  for (const auto& pair : finite) {
+    assert(close(pair.death_value - pair.birth_value, 1.0));
+  }
+
+  FilteredSimplicialComplex cycle;
+  add_weighted_closure(cycle, {0, 1}, {0.0, 0.0, 0.0}, 1.0);
+  add_weighted_closure(cycle, {0, 2}, {0.0, 0.0, 0.0}, 1.0);
+  add_weighted_closure(cycle, {1, 2}, {0.0, 0.0, 0.0}, 1.0);
+  cycle.finalize();
+  assert(count_essential_dim(run_all_critical_reference(cycle), 1) == 1);
+
+  FilteredSimplicialComplex reordered;
+  add_simplex(reordered, {0}, 1.0);
+  add_simplex(reordered, {1}, 0.0);
+  add_simplex(reordered, {0, 1}, 2.0);
+  reordered.finalize();
+  assert(!std::is_sorted(reordered.filtration_order().begin(),
+                         reordered.filtration_order().end()));
+  assert(reordered.filtration_order().front() == reordered.find_simplex({1}));
+  const auto reordered_finite =
+      morseframes::off_diagonal_pairs(run_all_critical_reference(reordered));
+  assert(reordered_finite.size() == 1);
+  assert(close(reordered_finite.front().birth_value, 1.0));
+  assert(close(reordered_finite.front().death_value, 2.0));
 }
 
 void test_one_vertex() {
@@ -1029,6 +1242,7 @@ int main() {
   test_simplex_tree_builder_explicit_insert_can_be_nonclosed();
   test_filtered_complex_from_simplex_tree_adapter();
   test_f_sequence_builder_accepts_simplex_tree_view();
+  test_all_critical_control();
   test_one_vertex();
   test_reducer_skips_initially_zero_boundaries();
   test_two_vertices_joined_by_later_edge();

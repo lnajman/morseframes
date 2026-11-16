@@ -128,11 +128,69 @@ PYTHONPATH=python python3 tools/benchmark_persistence.py \
   --preset roadmap \
   --sequence-algorithm portfolio \
   --download-roadmap-data \
+  --time-gudhi-cam \
   --format csv \
   --output ../work/roadmap_portfolio.csv
 ```
 
 Use this only when network access is acceptable.
+
+## Standalone Matching Ablation
+
+This control uses the compact owning complex, not the GUDHI integration.
+The all-critical control, matched strategies, and ordinary reducer are compiled
+with standalone GUDHI into one executable. Both engines use the field F2 and
+include homology in the maximal input dimension. Every warmup and measured
+barcode is checked against ordinary F2 persistence, including essential
+intervals and ignoring zero-length intervals.
+
+```sh
+cmake -S . -B build-matching-ablation -DCMAKE_BUILD_TYPE=Release \
+  -DMORSEFRAMES_BUILD_PYTHON=OFF \
+  -DMORSEFRAMES_GUDHI_INCLUDE_DIR=/path/to/gudhi/include \
+  -DMORSEFRAMES_BOOST_INCLUDE_DIR=/path/to/boost/include
+cmake --build build-matching-ablation --target morseframes_benchmark_matching_ablation
+
+PYTHONPATH=python python3 tools/run_matching_ablation.py \
+  --binary build-matching-ablation/morseframes_benchmark_matching_ablation \
+  --output-dir ../work/matching_ablation \
+  --sizes 50 100 104 --repeats 15 --warmups 2
+
+python3 tools/render_matching_ablation.py \
+  --input ../work/matching_ablation/summary.csv \
+  --output-dir ../work/matching_ablation/rendered
+```
+
+Use a clean Python environment so the input exporter imports this checkout,
+not an editable installation pointing elsewhere. The exporter uses the existing
+Roadmap cache; obtain missing files with the Roadmap command above first.
+Plot rendering additionally needs matplotlib. Raw measurements and metadata
+are written outside the package source tree.
+
+All Morse variants use the same fused input builder, release policy, and
+instrumented annotation reducer. The all-critical path emits one critical
+filling per simplex in filtration order; it does not bypass annotation setup
+or reduction. Matched strategies may induce different within-level orders,
+so this is a control for their net construction/matching effect, not for
+cancellations alone at a fixed simplex order.
+
+Compact-complex construction, simplex-tree construction, and GUDHI filtration
+initialization are excluded from timings. Morse totals include fused
+sequence/reference/plan construction plus reducer setup and computation.
+GUDHI totals include persistent-cohomology setup and computation. Barcode
+normalization and validation are outside both timers. The executable shuffles
+method order within each repetition using a recorded seed.
+
+The summary preserves medians and linearly interpolated quartiles over the
+15 repeated measurements of each case. Paired timing ratios use the same
+repetition index. Portfolio ranges instead describe the observed minimum and
+maximum of the three object-level median ratios; they are not timing
+confidence intervals. Source and binary hashes are included in `metadata.json`.
+
+The legacy Python GUDHI timer now explicitly sets `homology_coeff_field=2`.
+Older CSVs produced before that correction used GUDHI's default field rather
+than an explicit F2 setting. They must not be relabeled as F2 timings or merged
+with this native, coefficient-matched protocol.
 
 ## Native GUDHI-View Benchmark
 

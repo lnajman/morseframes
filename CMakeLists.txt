@@ -125,6 +125,15 @@ if(MORSEFRAMES_BUILD_GUDHI_TOOLS
         "${MORSEFRAMES_BOOST_INCLUDE_DIR}"
     )
 
+    add_executable(morseframes_benchmark_matching_ablation
+        benchmarks/benchmark_matching_ablation.cpp
+    )
+    target_link_libraries(morseframes_benchmark_matching_ablation PRIVATE morseframes)
+    target_include_directories(morseframes_benchmark_matching_ablation PRIVATE
+        "${MORSEFRAMES_GUDHI_INCLUDE_DIR}"
+        "${MORSEFRAMES_BOOST_INCLUDE_DIR}"
+    )
+
     add_executable(morseframes_gudhi_simplex_tree_example
         examples/gudhi_simplex_tree_morse.cpp
     )

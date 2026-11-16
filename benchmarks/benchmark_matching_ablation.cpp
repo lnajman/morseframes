@@ -6,6 +6,7 @@
 #include <iostream>
 #include <memory>
 #include <random>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -162,8 +163,8 @@ Sample run_standard(const Complex& complex) {
 
 int main(int argc, char** argv) {
   try {
-    if (argc < 2 || argc > 5) {
-      throw std::invalid_argument("Usage: benchmark_matching_ablation INPUT [REPEATS=15] [WARMUPS=2] [SEED=0]");
+    if (argc < 2 || argc > 6) {
+      throw std::invalid_argument("Usage: benchmark_matching_ablation INPUT [REPEATS=15] [WARMUPS=2] [SEED=0] [METHODS_CSV]");
     }
     const int repeats = argc > 2 ? std::stoi(argv[2]) : 15;
     const int warmups = argc > 3 ? std::stoi(argv[3]) : 2;
@@ -175,6 +176,20 @@ int main(int argc, char** argv) {
         "all-critical", "same-level-reduction", "f-max", "saturated", "f-min",
         "plateau-greedy", "flooding-min", "flooding-max", "flooding-minmax",
         "flooding-maxmin", "gudhi", "standard"};
+    if (argc == 6) {
+      const auto available = strategies;
+      strategies.clear();
+      std::istringstream choices(argv[5]);
+      std::string choice;
+      while (std::getline(choices, choice, ',')) {
+        if (std::find(available.begin(), available.end(), choice) == available.end() ||
+            std::find(strategies.begin(), strategies.end(), choice) != strategies.end()) {
+          throw std::invalid_argument("Unknown or duplicate method: " + choice);
+        }
+        strategies.push_back(choice);
+      }
+      if (strategies.empty()) throw std::invalid_argument("No methods selected.");
+    }
     std::mt19937 random(seed);
     std::cerr << "GUDHI; field=2; simplices=" << complex.size()
               << "; repeats=" << repeats << "; warmups=" << warmups << '\n';

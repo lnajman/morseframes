@@ -192,6 +192,67 @@ Older CSVs produced before that correction used GUDHI's default field rather
 than an explicit F2 setting. They must not be relabeled as F2 timings or merged
 with this native, coefficient-matched protocol.
 
+### Structured Terrain and Image Grids
+
+The same native executable can restrict the method list and evaluate the
+existing seeded terrain and image-grid generators. This separate suite does
+not rerun or overwrite the Roadmap records:
+
+```sh
+PYTHONPATH=python python3 tools/run_matching_ablation.py \
+  --binary build-matching-ablation/morseframes_benchmark_matching_ablation \
+  --families flat-grid terrain image-grid \
+  --sizes 32 64 128 --levels 4 16 --data-seeds 0 1 2 \
+  --repeats 15 --warmups 2 --shuffle-cases \
+  --output-dir ../work/structured_matching
+
+python3 tools/render_structured_ablation.py \
+  --input ../work/structured_matching/summary.csv \
+  --output-dir ../work/structured_matching/rendered
+```
+
+Each size is the number of grid vertices along one side, not the number of
+simplexes. The meshes contain two alternating-diagonal triangles per grid
+square, with all faces included: there are `6*n*n - 8*n + 3` simplexes for
+side length `n`. The scalar values are extended to a simplex by taking their
+maximum over its vertices; this defines the input filtration, not a required
+lower-star decomposition of the Morse construction.
+
+Terrain values combine smooth waves, seeded Gaussian bumps, and small noise
+before quantization. Image-like values combine coarse constant regions with
+a rectangle, disk, and stripe. Both are generated test families, not measured
+terrain or photographic image datasets. Four and sixteen requested levels
+give different plateau structures; the generator need not realize every
+level. Changing the level setting can also change image geometry, so this is
+not a pure re-quantization experiment on a fixed image. Methods are paired on
+the exact same realized complex. A single zero-valued flat-grid control is
+shared by both families at each size; duplicating it across families or seeds
+would not provide independent inputs. The full selection contains 39 cases.
+
+By default, the structured suite runs all-critical, same-level reduction,
+saturated, f-max, f-min, native GUDHI, and the ordinary reducer. Methods and
+case order are randomized reproducibly. Metadata records requested and actual
+level counts, generator seeds, source/input hashes, and system load before and
+after each case. The runner refuses to overwrite an existing `samples.csv`.
+
+These measurements are exploratory unless the workstation is separately
+reserved for idle benchmarking. Recorded load averages do not correct for
+contention, cache effects, or thermal scheduling. The renderer keeps repeated
+timing variability distinct from the minimum--maximum of case-level median
+ratios across the three seeds. Flat-grid conditions have one input per size,
+not three independent seeds.
+
+The exploratory November 2026 run produced 4,095 measured samples with no
+barcode mismatches. All four matched strategies had an observed median
+all-critical/method total-time ratio above one on all 39 structured inputs.
+On the twelve non-flat inputs at side 128, the f-max ratios ranged from
+1.62 to 1.95. These observations complement, rather than replace, the Rips
+ablation, where stronger matching did not show the same net benefit.
+The generated [condition table](structured_matching_table.tex) and
+[stage and annotation-cost table](structured_matching_costs.tex) retain
+fixed strategy columns and distinguish between-seed ranges from timing
+quartiles. Raw run records remain separate from the public code repository.
+
 ## Native GUDHI-View Benchmark
 
 The native GUDHI benchmark compares three in-process paths on the same

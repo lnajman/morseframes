@@ -52,6 +52,9 @@ option(MORSEFRAMES_BUILD_TESTS
 option(MORSEFRAMES_BUILD_EXAMPLES
     "Build MorseFrames C++ examples"
     ${MORSEFRAMES_DEFAULT_BUILD_EXAMPLES})
+option(MORSEFRAMES_BUILD_BENCHMARKS
+    "Build standalone diagnostic benchmarks (no GUDHI dependency)"
+    OFF)
 option(MORSEFRAMES_BUILD_GUDHI_TOOLS
     "Build optional GUDHI Simplex_tree integration tests and benchmark when headers are available"
     ${MORSEFRAMES_DEFAULT_BUILD_GUDHI_TOOLS})
@@ -93,6 +96,13 @@ if(MORSEFRAMES_BUILD_TESTS)
         tests/test_morse_reference.cpp
     )
     target_link_libraries(morseframes_tests PRIVATE morseframes)
+    add_executable(morseframes_materialization_tests tests/test_materialization.cpp)
+    target_link_libraries(morseframes_materialization_tests PRIVATE morseframes)
+endif()
+
+if(MORSEFRAMES_BUILD_BENCHMARKS)
+    add_executable(morseframes_benchmark_materialization benchmarks/benchmark_materialization.cpp)
+    target_link_libraries(morseframes_benchmark_materialization PRIVATE morseframes)
 endif()
 
 if(MORSEFRAMES_BUILD_EXAMPLES)
@@ -190,6 +200,9 @@ endif()
 enable_testing()
 if(TARGET morseframes_tests)
     add_test(NAME morseframes_tests COMMAND morseframes_tests)
+endif()
+if(TARGET morseframes_materialization_tests)
+    add_test(NAME morseframes_materialization_tests COMMAND morseframes_materialization_tests)
 endif()
 if(TARGET morseframes_gudhi_simplex_tree_view_tests)
     add_test(NAME morseframes_gudhi_simplex_tree_view_tests
